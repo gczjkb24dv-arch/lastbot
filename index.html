@@ -7,22 +7,36 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   body { font-family: -apple-system, sans-serif; background:#f5f5f5; margin:0; padding:16px; }
-  .card { background:#fff; border-radius:16px; padding:20px; margin-bottom:12px; box-shadow:0 2px 8px rgba(0,0,0,.05); }
-  input, select, button { font-size:16px; padding:12px; border-radius:10px; border:1px solid #ddd; width:100%; box-sizing:border-box; margin-bottom:10px; }
+  .card { background:#fff; border-radius:16px; padding:16px; margin-bottom:12px; box-shadow:0 2px 8px rgba(0,0,0,.05); }
+  input, select, button { font-size:16px; padding:10px; border-radius:10px; border:1px solid #ddd; width:100%; box-sizing:border-box; margin-bottom:8px; }
   button { background:#2aabee; color:#fff; border:none; font-weight:600; cursor:pointer; }
   button:disabled { background:#ccc; }
   button.secondary { background:#eee; color:#333; }
   .warn { color:#c0392b; font-size:14px; margin:8px 0; }
   .ok { color:#27ae60; }
-  .bar { height:16px; background:#e0e0e0; border-radius:8px; overflow:hidden; margin:10px 0; }
+  .bar { height:14px; background:#e0e0e0; border-radius:7px; overflow:hidden; margin:8px 0; }
   .bar > div { height:100%; background:#2aabee; transition:width .3s; }
-  .meal { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid #f0f0f0; }
+  .meal { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #f0f0f0; }
   .small { font-size:13px; color:#666; }
   .hidden { display:none; }
   .bmi { font-size:20px; font-weight:700; margin:10px 0; }
   .step-title { font-size:20px; font-weight:700; margin-bottom:12px; }
   .center { text-align:center; }
   .emoji { font-size:48px; margin-bottom:10px; }
+  .date-nav { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+  .date-nav button { width:auto; padding:6px 14px; margin:0; background:#eee; color:#333; }
+  .date-label { font-size:18px; font-weight:700; }
+  .meal-block { margin-bottom:12px; }
+  .meal-header { display:flex; justify-content:space-between; align-items:center; cursor:pointer; }
+  .meal-title { font-weight:700; font-size:16px; }
+  .plus-btn { width:auto; padding:4px 12px; margin:0; background:#2aabee; font-size:18px; }
+  .sub { font-size:13px; color:#666; margin-left:8px; }
+  .add-panel { margin-top:8px; padding:8px; background:#f9f9f9; border-radius:10px; }
+  .search-row { display:flex; gap:6px; align-items:center; }
+  .search-row input { margin-bottom:0; }
+  .db-item { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #eee; }
+  .gram-input { width:70px; padding:6px; font-size:14px; margin:0; }
+  .add-db-btn { width:auto; padding:6px 10px; margin:0; font-size:14px; }
 </style>
 </head>
 <body>
@@ -39,6 +53,7 @@
 <div id="step1" class="card hidden">
   <div class="step-title">Давайте познакомимся</div>
   <div class="small">Укажите себя</div>
+  <input id="name" placeholder="Ваше имя (необязательно)">
   <input id="height" type="number" placeholder="Рост (см)">
   <input id="weight" type="number" placeholder="Вес (кг)">
   <input id="age" type="number" placeholder="Сколько вам лет">
@@ -76,28 +91,20 @@
 <!-- ДНЕВНИК -->
 <div id="diary" class="hidden">
   <div class="card">
-    <div><b id="normLabel"></b></div>
+    <div class="small" id="userLabel"></div>
+    <div class="date-nav">
+      <button onclick="changeDay(-1)">‹</button>
+      <div class="date-label" id="dateLabel"></div>
+      <button onclick="changeDay(1)">›</button>
+    </div>
+    <div class="small" id="regLabel"></div>
     <div class="bar"><div id="barFill" style="width:0%"></div></div>
     <div id="statusLabel"></div>
     <div class="small" id="sumLabel"></div>
   </div>
 
-  <div class="card">
-    <h4>Добавить</h4>
-    <select id="mealType">
-      <option value="breakfast">Завтрак</option>
-      <option value="lunch">Обед</option>
-      <option value="dinner">Ужин</option>
-      <option value="snack">Перекус</option>
-    </select>
-    <input id="search" placeholder="Поиск по базе (например: курица)">
-    <div id="searchResults" class="small"></div>
-    <input id="manualKcal" type="number" placeholder="Или введи ккал вручную">
-    <button onclick="addManual()">Добавить вручную</button>
-  </div>
+  <div id="mealsList"></div>
 
-  <div class="card" id="mealsList"></div>
-  <button onclick="resetDay()" class="secondary">Сбросить день</button>
   <button onclick="editProfile()" class="secondary" style="margin-top:8px">Изменить профиль</button>
 </div>
 
@@ -105,43 +112,49 @@
 const TG = window.Telegram.WebApp;
 TG.ready(); TG.expand();
 
+// База продуктов: ккал на 100 г
 const DB = [
-  {name:"Куриная грудка (100г)", kcal:165},
-  {name:"Рис варёный (100г)", kcal:130},
-  {name:"Гречка варёная (100г)", kcal:110},
-  {name:"Яйцо (1 шт)", kcal:70},
-  {name:"Яблоко (1 шт)", kcal:95},
-  {name:"Банан (1 шт)", kcal:105},
-  {name:"Овсянка (100г)", kcal:68},
-  {name:"Творог 5% (100г)", kcal:121},
-  {name:"Хлеб (1 кусок)", kcal:80},
-  {name:"Сыр (100г)", kcal:350},
-  {name:"Масло растительное (1 ст.л.)", kcal:120},
-  {name:"Кофе с молоком (200мл)", kcal:50},
-  {name:"Салат овощной (100г)", kcal:30},
-  {name:"Макароны варёные (100г)", kcal:150},
-  {name:"Рыба (100г)", kcal:120},
+  {name:"Куриная грудка", kcal:165},
+  {name:"Рис варёный", kcal:130},
+  {name:"Гречка варёная", kcal:110},
+  {name:"Яйцо", kcal:140},
+  {name:"Яблоко", kcal:52},
+  {name:"Банан", kcal:89},
+  {name:"Овсянка", kcal:68},
+  {name:"Творог 5%", kcal:121},
+  {name:"Хлеб белый", kcal:265},
+  {name:"Сыр", kcal:350},
+  {name:"Масло растительное", kcal:884},
+  {name:"Кофе с молоком", kcal:25},
+  {name:"Салат овощной", kcal:30},
+  {name:"Макароны варёные", kcal:150},
+  {name:"Рыба", kcal:120},
 ];
 
-const KEY = 'kcal_app_v2';
+const KEY = 'kcal_app_v3';
 let profile = JSON.parse(localStorage.getItem(KEY) || 'null');
 let meals = JSON.parse(localStorage.getItem(KEY+'_meals') || '{}');
-const today = new Date().toISOString().slice(0,10);
-if (!meals[today]) meals[today] = {breakfast:[], lunch:[], dinner:[], snack:[]};
 
-let temp = {}; // временные данные онбординга
+let currentDate = new Date().toISOString().slice(0,10);
+let temp = {};
+
+function getMeals(date){
+  if (!meals[date]) meals[date] = {breakfast:[], lunch:[], dinner:[], snack:[]};
+  return meals[date];
+}
+getMeals(currentDate);
 
 function show(id){
   ['step0','step1','stepBMI','step2','step3','diary'].forEach(x=>document.getElementById(x).classList.add('hidden'));
   document.getElementById(id).classList.remove('hidden');
 }
-
 function nextStep(){ show('step1'); }
 
 function showBMI(){
   const h = +height.value, w = +weight.value, a = +age.value;
   if (!h || !w || !a){ alert('Заполните все поля'); return; }
-  temp = {height:h, weight:w, age:a, sex:sex.value};
+  temp = {name: name.value.trim() || (TG.initDataUnsafe?.user?.first_name || 'Пользователь'),
+          height:h, weight:w, age:a, sex:sex.value};
   const bmi = w / ((h/100)**2);
   temp.bmi = bmi;
   document.getElementById('bmiValue').textContent = 'ИМТ: ' + bmi.toFixed(1);
@@ -155,13 +168,11 @@ function showBMI(){
 }
 
 function showGoal(){ show('step2'); }
-
 function selectGoal(g){
   temp.goal = g;
   if (g === 'track'){ saveAndStart(); }
   else { show('step3'); }
 }
-
 function checkTarget(){
   const tw = +targetWeight.value;
   if (!tw){ alert('Введите вес'); return; }
@@ -176,15 +187,14 @@ function checkTarget(){
   temp.target = tw;
   saveAndStart();
 }
-
 function backToGoal(){ show('step2'); }
 
 function saveAndStart(){
+  temp.regDate = new Date().toISOString().slice(0,10);
   profile = {...temp};
   localStorage.setItem(KEY, JSON.stringify(profile));
   show('diary');
-  const norm = calcNorm(profile);
-  document.getElementById('normLabel').textContent = `Норма: ${norm} ккал/день`;
+  updateHeader();
   render();
 }
 
@@ -200,9 +210,39 @@ function calcNorm(p){
   return Math.round(norm);
 }
 
-function total(){
-  return Object.values(meals[today]).flat().reduce((s,m)=>s+m.kcal,0);
+function fmtDate(d){
+  const dt = new Date(d);
+  const days = ['вс','пн','вт','ср','чт','пт','сб'];
+  const months = ['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
+  return `${days[dt.getDay()]}, ${dt.getDate()} ${months[dt.getMonth()]}`;
 }
+
+function updateHeader(){
+  if (!profile) return;
+  document.getElementById('userLabel').textContent = `👤 ${profile.name}`;
+  document.getElementById('dateLabel').textContent = fmtDate(currentDate);
+  document.getElementById('regLabel').textContent = `Дневник с ${fmtDate(profile.regDate)}`;
+}
+
+function changeDay(delta){
+  const dt = new Date(currentDate);
+  dt.setDate(dt.getDate() + delta);
+  const newDate = dt.toISOString().slice(0,10);
+  const today = new Date().toISOString().slice(0,10);
+  if (newDate > today) return;
+  currentDate = newDate;
+  getMeals(currentDate);
+  updateHeader();
+  render();
+}
+
+function total(){
+  return Object.values(getMeals(currentDate)).flat().reduce((s,m)=>s+m.kcal,0);
+}
+
+const MEAL_NAMES = {breakfast:'Завтрак', lunch:'Обед', dinner:'Ужин', snack:'Перекус'};
+const MEAL_EMOJI = {breakfast:'🍳', lunch:'🍲', dinner:'🍽', snack:'🍎'};
+
 function render(){
   const norm = calcNorm(profile);
   const sum = total();
@@ -215,43 +255,72 @@ function render(){
   else if (sum <= norm*1.1) st.innerHTML = '<span class="ok">✅ В норме</span>';
   else st.innerHTML = '<span class="warn">❌ Перебор</span>';
 
-  const names = {breakfast:'Завтрак', lunch:'Обед', dinner:'Ужин', snack:'Перекус'};
+  const dayMeals = getMeals(currentDate);
   let html = '';
   for (const k of ['breakfast','lunch','dinner','snack']){
-    html += `<div style="margin-bottom:8px"><b>${names[k]}</b>`;
-    meals[today][k].forEach((m,i)=>{
-      html += `<div class="meal"><span>${m.name} — ${m.kcal} ккал</span>
-        <button style="width:auto;padding:4px 8px;background:#e74c3c" onclick="removeMeal('${k}',${i})">×</button></div>`;
-    });
-    html += '</div>';
+    const items = dayMeals[k];
+    const sumMeal = items.reduce((s,m)=>s+m.kcal,0);
+    html += `<div class="card meal-block">
+      <div class="meal-header" onclick="togglePanel('${k}')">
+        <span class="meal-title">${MEAL_EMOJI[k]} ${MEAL_NAMES[k]} <span class="sub">${sumMeal} ккал</span></span>
+        <button class="plus-btn">+</button>
+      </div>
+      <div id="panel-${k}" class="add-panel hidden">
+        <input id="search-${k}" placeholder="Поиск продукта" oninput="doSearch('${k}')">
+        <div id="results-${k}"></div>
+        <div class="search-row" style="margin-top:8px">
+          <input id="manual-${k}" type="number" placeholder="Ккал вручную">
+          <button class="add-db-btn" onclick="addManual('${k}')">OK</button>
+        </div>
+      </div>
+      ${items.map((m,i)=>`<div class="meal">
+        <span>${m.name} — ${m.kcal} ккал</span>
+        <button style="width:auto;padding:4px 8px;background:#e74c3c;margin:0" onclick="removeMeal('${k}',${i})">×</button>
+      </div>`).join('')}
+    </div>`;
   }
   document.getElementById('mealsList').innerHTML = html;
 }
 
-function addManual(){
-  const k = +manualKcal.value;
-  if (!k || k <= 0){ alert('Введи ккал'); return; }
-  meals[today][mealType.value].push({name:'Вручную', kcal:k});
-  manualKcal.value='';
+function togglePanel(k){
+  const p = document.getElementById('panel-'+k);
+  p.classList.toggle('hidden');
+}
+
+function doSearch(k){
+  const q = document.getElementById('search-'+k).value.toLowerCase().trim();
+  const res = document.getElementById('results-'+k);
+  if (!q){ res.innerHTML=''; return; }
+  const found = DB.filter(f=>f.name.toLowerCase().includes(q)).slice(0,8);
+  res.innerHTML = found.map(f=>`
+    <div class="db-item">
+      <span>${f.name} <span class="small">(${f.kcal} ккал/100г)</span></span>
+      <span style="display:flex;gap:4px;align-items:center">
+        <input class="gram-input" type="number" id="g-${k}-${f.name.replace(/\s/g,'')}" value="100">
+        <button class="add-db-btn" onclick="addFromDB('${k}',${JSON.stringify(f.name).replace(/"/g,'&quot;')},${f.kcal})">+</button>
+      </span>
+    </div>`).join('');
+}
+
+function addFromDB(k, name, kcalPer100){
+  const id = 'g-' + k + '-' + name.replace(/\s/g,'');
+  const g = +document.getElementById(id).value || 100;
+  const kcal = Math.round(kcalPer100 * g / 100);
+  getMeals(currentDate)[k].push({name: `${name} (${g}г)`, kcal});
   saveMeals(); render();
 }
-function addFromDB(name, kcal){
-  meals[today][mealType.value].push({name, kcal});
+
+function addManual(k){
+  const val = +document.getElementById('manual-'+k).value;
+  if (!val || val <= 0){ alert('Введи ккал'); return; }
+  getMeals(currentDate)[k].push({name:'Вручную', kcal: val});
   saveMeals(); render();
-  document.getElementById('search').value='';
-  document.getElementById('searchResults').innerHTML='';
 }
 function removeMeal(type, i){
-  meals[today][type].splice(i,1);
+  getMeals(currentDate)[type].splice(i,1);
   saveMeals(); render();
 }
 function saveMeals(){ localStorage.setItem(KEY+'_meals', JSON.stringify(meals)); }
-function resetDay(){
-  if (confirm('Сбросить день?')){
-    meals[today] = {breakfast:[], lunch:[], dinner:[], snack:[]};
-    saveMeals(); render();
-  }
-}
 
 function editProfile(){
   if (confirm('Изменить профиль? Данные дневника сохранятся.')){
@@ -262,18 +331,9 @@ function editProfile(){
   }
 }
 
-document.getElementById('search').oninput = e => {
-  const q = e.target.value.toLowerCase().trim();
-  const res = document.getElementById('searchResults');
-  if (!q){ res.innerHTML=''; return; }
-  const found = DB.filter(f=>f.name.toLowerCase().includes(q)).slice(0,8);
-  res.innerHTML = found.map(f=>`<div class="meal"><span>${f.name} — ${f.kcal} ккал</span>
-    <button style="width:auto;padding:4px 8px" onclick="addFromDB('${f.name.replace(/'/g,"\\'")}',${f.kcal})">+</button></div>`).join('');
-};
-
 if (profile) {
   show('diary');
-  document.getElementById('normLabel').textContent = `Норма: ${calcNorm(profile)} ккал/день`;
+  updateHeader();
   render();
 }
 </script>
