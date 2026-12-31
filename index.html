@@ -7,41 +7,70 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   body { font-family: -apple-system, sans-serif; background:#f5f5f5; margin:0; padding:16px; }
-  .card { background:#fff; border-radius:12px; padding:16px; margin-bottom:12px; }
-  input, select, button { font-size:16px; padding:10px; border-radius:8px; border:1px solid #ccc; width:100%; box-sizing:border-box; margin-bottom:8px; }
-  button { background:#2aabee; color:#fff; border:none; font-weight:600; }
-  .warn { color:#c0392b; font-size:13px; margin-top:-4px; margin-bottom:8px; }
+  .card { background:#fff; border-radius:16px; padding:20px; margin-bottom:12px; box-shadow:0 2px 8px rgba(0,0,0,.05); }
+  input, select, button { font-size:16px; padding:12px; border-radius:10px; border:1px solid #ddd; width:100%; box-sizing:border-box; margin-bottom:10px; }
+  button { background:#2aabee; color:#fff; border:none; font-weight:600; cursor:pointer; }
+  button:disabled { background:#ccc; }
+  button.secondary { background:#eee; color:#333; }
+  .warn { color:#c0392b; font-size:14px; margin:8px 0; }
   .ok { color:#27ae60; }
-  .bar { height:14px; background:#e0e0e0; border-radius:7px; overflow:hidden; margin:8px 0; }
-  .bar > div { height:100%; background:#2aabee; }
-  .meal { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #eee; }
+  .bar { height:16px; background:#e0e0e0; border-radius:8px; overflow:hidden; margin:10px 0; }
+  .bar > div { height:100%; background:#2aabee; transition:width .3s; }
+  .meal { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid #f0f0f0; }
   .small { font-size:13px; color:#666; }
   .hidden { display:none; }
+  .bmi { font-size:20px; font-weight:700; margin:10px 0; }
+  .step-title { font-size:20px; font-weight:700; margin-bottom:12px; }
+  .center { text-align:center; }
+  .emoji { font-size:48px; margin-bottom:10px; }
 </style>
 </head>
 <body>
 
-<!-- ОНБОРДИНГ -->
-<div id="onboard" class="card">
-  <h3>Давай познакомимся</h3>
+<!-- ШАГ 1: Приветствие -->
+<div id="step0" class="card center">
+  <div class="emoji">👋</div>
+  <div class="step-title">Здравствуйте!</div>
+  <div class="small">Добро пожаловать в приложение для подсчёта калорий</div>
+  <button onclick="nextStep()">Дальше</button>
+</div>
+
+<!-- ШАГ 2: Знакомство -->
+<div id="step1" class="card hidden">
+  <div class="step-title">Давайте познакомимся</div>
+  <div class="small">Укажите себя</div>
   <input id="height" type="number" placeholder="Рост (см)">
   <input id="weight" type="number" placeholder="Вес (кг)">
-  <input id="age" type="number" placeholder="Возраст">
+  <input id="age" type="number" placeholder="Сколько вам лет">
   <select id="sex">
     <option value="m">Мужской</option>
     <option value="f">Женский</option>
   </select>
-  <select id="goal">
-    <option value="shape">Для формы (поддержание)</option>
-    <option value="lose">Для похудения</option>
-  </select>
-  <select id="deficit" class="hidden">
-    <option value="0.10">Дефицит 10%</option>
-    <option value="0.15">Дефицит 15%</option>
-    <option value="0.20">Дефицит 20%</option>
-  </select>
-  <div id="onboardWarn" class="warn hidden"></div>
-  <button onclick="saveProfile()">Сохранить</button>
+  <button onclick="showBMI()">Далее</button>
+</div>
+
+<!-- ШАГ 2.5: ИМТ -->
+<div id="stepBMI" class="card hidden">
+  <div class="step-title">Ваш ИМТ</div>
+  <div class="bmi" id="bmiValue"></div>
+  <div id="bmiComment"></div>
+  <button onclick="showGoal()">Далее</button>
+</div>
+
+<!-- ШАГ 3: Цель -->
+<div id="step2" class="card hidden">
+  <div class="step-title">Для чего вы здесь?</div>
+  <button onclick="selectGoal('track')">Просто следить за собой</button>
+  <button onclick="selectGoal('lose')" class="secondary">Хочу похудеть</button>
+</div>
+
+<!-- ШАГ 4: Похудение — до скольки -->
+<div id="step3" class="card hidden">
+  <div class="step-title">До какого веса хотите похудеть?</div>
+  <input id="targetWeight" type="number" placeholder="Целевой вес (кг)">
+  <div id="targetWarn" class="warn hidden"></div>
+  <button onclick="checkTarget()">Проверить</button>
+  <button onclick="backToGoal()" class="secondary">Назад</button>
 </div>
 
 <!-- ДНЕВНИК -->
@@ -68,7 +97,8 @@
   </div>
 
   <div class="card" id="mealsList"></div>
-  <button onclick="resetDay()" style="background:#999">Сбросить день</button>
+  <button onclick="resetDay()" class="secondary">Сбросить день</button>
+  <button onclick="editProfile()" class="secondary" style="margin-top:8px">Изменить профиль</button>
 </div>
 
 <script>
@@ -93,57 +123,81 @@ const DB = [
   {name:"Рыба (100г)", kcal:120},
 ];
 
-const KEY = 'kcal_app_v1';
+const KEY = 'kcal_app_v2';
 let profile = JSON.parse(localStorage.getItem(KEY) || 'null');
 let meals = JSON.parse(localStorage.getItem(KEY+'_meals') || '{}');
 const today = new Date().toISOString().slice(0,10);
 if (!meals[today]) meals[today] = {breakfast:[], lunch:[], dinner:[], snack:[]};
 
-const sexSel = document.getElementById('sex');
-const goalSel = document.getElementById('goal');
-const deficitSel = document.getElementById('deficit');
-goalSel.onchange = () => deficitSel.classList.toggle('hidden', goalSel.value !== 'lose');
+let temp = {}; // временные данные онбординга
+
+function show(id){
+  ['step0','step1','stepBMI','step2','step3','diary'].forEach(x=>document.getElementById(x).classList.add('hidden'));
+  document.getElementById(id).classList.remove('hidden');
+}
+
+function nextStep(){ show('step1'); }
+
+function showBMI(){
+  const h = +height.value, w = +weight.value, a = +age.value;
+  if (!h || !w || !a){ alert('Заполните все поля'); return; }
+  temp = {height:h, weight:w, age:a, sex:sex.value};
+  const bmi = w / ((h/100)**2);
+  temp.bmi = bmi;
+  document.getElementById('bmiValue').textContent = 'ИМТ: ' + bmi.toFixed(1);
+  let comment = '';
+  if (bmi < 18.5) comment = '⚠️ У вас недостаточный вес. Ничего страшного, но стоит набрать немного.';
+  else if (bmi < 25) comment = '✅ Отличная форма! Можно просто следить за питанием.';
+  else if (bmi < 30) comment = '⚠️ Избыточный вес. Ничего страшного, всё можно поправить.';
+  else comment = '⚠️ Ожирение. Ничего страшного, главное — действовать постепенно.';
+  document.getElementById('bmiComment').textContent = comment;
+  show('stepBMI');
+}
+
+function showGoal(){ show('step2'); }
+
+function selectGoal(g){
+  temp.goal = g;
+  if (g === 'track'){ saveAndStart(); }
+  else { show('step3'); }
+}
+
+function checkTarget(){
+  const tw = +targetWeight.value;
+  if (!tw){ alert('Введите вес'); return; }
+  const minHealthy = 18.5 * ((temp.height/100)**2);
+  const warn = document.getElementById('targetWarn');
+  warn.classList.add('hidden');
+  if (tw < minHealthy){
+    warn.classList.remove('hidden');
+    warn.textContent = `⚠️ Такой вес опасен для здоровья! Минимальный безопасный вес для вашего роста: ${minHealthy.toFixed(1)} кг.`;
+    return;
+  }
+  temp.target = tw;
+  saveAndStart();
+}
+
+function backToGoal(){ show('step2'); }
+
+function saveAndStart(){
+  profile = {...temp};
+  localStorage.setItem(KEY, JSON.stringify(profile));
+  show('diary');
+  const norm = calcNorm(profile);
+  document.getElementById('normLabel').textContent = `Норма: ${norm} ккал/день`;
+  render();
+}
 
 function calcBMR(p){
   return 10*p.weight + 6.25*p.height - 5*p.age + (p.sex==='m'?5:-161);
 }
 function calcNorm(p){
-  const bmr = calcBMR(p);
-  const base = bmr * 1.375;
-  if (p.goal === 'shape') return Math.round(base);
-  const def = parseFloat(p.deficit);
-  let norm = base * (1 - def);
+  const base = calcBMR(p) * 1.375;
+  if (p.goal === 'track') return Math.round(base);
+  let norm = base * 0.85;
   const min = p.sex === 'm' ? 1500 : 1200;
   if (norm < min) norm = min;
   return Math.round(norm);
-}
-
-function saveProfile(){
-  const p = {
-    height:+height.value, weight:+weight.value, age:+age.value,
-    sex:sexSel.value, goal:goalSel.value, deficit:deficitSel.value
-  };
-  if (!p.height||!p.weight||!p.age){ alert('Заполни все поля'); return; }
-  if (p.goal==='lose'){
-    const base = calcBMR(p)*1.375;
-    const norm = base*(1-parseFloat(p.deficit));
-    const min = p.sex==='m'?1500:1200;
-    if (norm < min){
-      document.getElementById('onboardWarn').classList.remove('hidden');
-      document.getElementById('onboardWarn').textContent = `⚠️ Дефицит слишком большой. Минимум ${min} ккал — ниже опасно. Норма поднята до ${min}.`;
-    }
-  }
-  profile = p;
-  localStorage.setItem(KEY, JSON.stringify(p));
-  showDiary();
-}
-
-function showDiary(){
-  document.getElementById('onboard').classList.add('hidden');
-  document.getElementById('diary').classList.remove('hidden');
-  const norm = calcNorm(profile);
-  document.getElementById('normLabel').textContent = `Норма: ${norm} ккал/день`;
-  render();
 }
 
 function total(){
@@ -177,14 +231,12 @@ function render(){
 function addManual(){
   const k = +manualKcal.value;
   if (!k || k <= 0){ alert('Введи ккал'); return; }
-  const type = mealType.value;
-  meals[today][type].push({name:'Вручную', kcal:k});
+  meals[today][mealType.value].push({name:'Вручную', kcal:k});
   manualKcal.value='';
   saveMeals(); render();
 }
 function addFromDB(name, kcal){
-  const type = mealType.value;
-  meals[today][type].push({name, kcal});
+  meals[today][mealType.value].push({name, kcal});
   saveMeals(); render();
   document.getElementById('search').value='';
   document.getElementById('searchResults').innerHTML='';
@@ -201,6 +253,15 @@ function resetDay(){
   }
 }
 
+function editProfile(){
+  if (confirm('Изменить профиль? Данные дневника сохранятся.')){
+    profile = null;
+    localStorage.removeItem(KEY);
+    temp = {};
+    show('step0');
+  }
+}
+
 document.getElementById('search').oninput = e => {
   const q = e.target.value.toLowerCase().trim();
   const res = document.getElementById('searchResults');
@@ -210,7 +271,11 @@ document.getElementById('search').oninput = e => {
     <button style="width:auto;padding:4px 8px" onclick="addFromDB('${f.name.replace(/'/g,"\\'")}',${f.kcal})">+</button></div>`).join('');
 };
 
-if (profile) showDiary();
+if (profile) {
+  show('diary');
+  document.getElementById('normLabel').textContent = `Норма: ${calcNorm(profile)} ккал/день`;
+  render();
+}
 </script>
 </body>
 </html>
